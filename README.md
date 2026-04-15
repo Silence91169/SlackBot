@@ -53,10 +53,6 @@ A self-hosted Slack bot that runs as a personal productivity layer — automatin
 
 ## Architecture
 
-![alt text](image.png)
-
-## Architecture
-
 ```mermaid
 graph TB
     U[Slack User] -->|messages / commands| S[Slack Socket Mode]
