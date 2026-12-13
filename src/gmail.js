@@ -7,8 +7,7 @@ const KEYWORDS = ['exam', 'deadline', 'assignment', 'meet', 'interview', 'result
 function createOAuth2Client() {
   const client = new google.auth.OAuth2(
     process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
-    'urn:ietf:wg:oauth:2.0:oob'
+    process.env.GMAIL_CLIENT_SECRET
   );
   client.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
   return client;
@@ -24,7 +23,11 @@ function formatRelativeTime(dateMs) {
 }
 
 async function scanGmail() {
-  if (!process.env.GMAIL_CLIENT_ID || !process.env.GMAIL_REFRESH_TOKEN) {
+  if (
+    !process.env.GMAIL_CLIENT_ID ||
+    !process.env.GMAIL_CLIENT_SECRET ||
+    !process.env.GMAIL_REFRESH_TOKEN
+  ) {
     console.log('[gmail] Credentials not set, skipping scan.');
     return [];
   }
