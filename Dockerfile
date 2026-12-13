@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # Oracle Cloud Free Tier — Ubuntu ARM64 (ampere)
-FROM node:20-bookworm-slim
+FROM node:24-bookworm-slim
 
 # Install timezone data
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      tzdata curl \
+      tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 ENV TZ=Asia/Kolkata
@@ -13,21 +13,17 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 WORKDIR /app
 
 # Install dependencies first (layer cache)
-COPY package*.json ./
+COPY --chown=node:node package*.json ./
 RUN npm ci --omit=dev
 
 # Copy source
-COPY . .
+COPY --chown=node:node . .
 
 # Create data directory for JSON files
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown node:node /app/data
 
 # Persist data directory as a volume
 VOLUME ["/app/data"]
-
-# Healthcheck — just verifies process is alive
-HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
-  CMD node -e "process.exit(0)" || exit 1
 
 USER node
 

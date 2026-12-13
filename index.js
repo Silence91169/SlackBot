@@ -8,9 +8,16 @@ const { logMeal, isVagueInput, DIET_FORMAT_HINT } = require('./src/diet');
 const { addExpense, getBudgetStatus, setOverride } = require('./src/budget');
 const { startFocus, stopFocus }       = require('./src/focus');
 const { startTrip, logSpend, logReceived, getTripStatus, endTrip } = require('./src/trip');
+const { createOwnerOnlyMiddleware } = require('./src/authorization');
+const { normalizeLabel, parseDurationMinutes } = require('./src/validation');
 
 // ── Validate required env vars ────────────────────────────────────────────────
-const REQUIRED_ENV = ['SLACK_BOT_TOKEN', 'SLACK_APP_TOKEN', 'SLACK_CHANNEL_ID'];
+const REQUIRED_ENV = [
+  'SLACK_BOT_TOKEN',
+  'SLACK_APP_TOKEN',
+  'SLACK_CHANNEL_ID',
+  'SLACK_ALLOWED_USER_ID',
+];
 for (const key of REQUIRED_ENV) {
   if (!process.env[key]) {
     console.error(`[startup] Missing required environment variable: ${key}`);
@@ -27,6 +34,7 @@ const app = new App({
 });
 
 const CHANNEL_ID = process.env.SLACK_CHANNEL_ID;
+app.use(createOwnerOnlyMiddleware(process.env.SLACK_ALLOWED_USER_ID));
 
 // Helper: post to the main channel
 async function post(text) {
@@ -43,8 +51,8 @@ app.command('/focus', async ({ command, ack, respond }) => {
     return respond({ text: result.message, response_type: 'ephemeral' });
   }
 
-  const minutes = parseInt(arg, 10);
-  if (isNaN(minutes) || minutes < 1 || minutes > 480) {
+  const minutes = parseDurationMinutes(arg);
+  if (minutes === null) {
     return respond({
       text: '❌ Usage: `/focus [minutes]` (1–480) or `/focus stop`\nExample: `/focus 90`',
       response_type: 'ephemeral',
@@ -173,15 +181,11 @@ app.message(async ({ message, say, client }) => {
   // Ignore bot messages, thread replies (optional), subtypes
   if (message.subtype || message.bot_id) return;
 
-  // Only handle DMs to bot (channel_type === 'im') OR messages starting with 'ate '
-  const isDM       = message.channel_type === 'im';
-  const isAtePrefix = (message.text || '').toLowerCase().startsWith('ate ');
+  // Diet logging is deliberately DM-only to minimize channel scopes and avoid
+  // treating other members' messages as personal health data.
+  if (message.channel_type !== 'im') return;
 
-  if (!isDM && !isAtePrefix) return;
-
-  const foodText = isAtePrefix
-    ? message.text.slice(4).trim()
-    : (message.text || '').trim();
+  const foodText = normalizeLabel(message.text, { maxLength: 500 });
 
   if (!foodText || isVagueInput(foodText)) {
     return say(DIET_FORMAT_HINT);
@@ -201,7 +205,7 @@ app.message(async ({ message, say, client }) => {
     await say(reply);
   } catch (err) {
     console.error('[diet] Error:', err.message);
-    await say(`❌ Couldn't parse meal: ${err.message}`);
+    await say('❌ Could not estimate that meal. Please try a more specific description.');
   } finally {
     try {
       await client.reactions.remove({ channel: message.channel, timestamp: message.ts, name: 'hourglass_flowing_sand' });
@@ -224,8 +228,7 @@ app.event('app_mention', async ({ event, say }) => {
       `• \`/trip spend [amount] [desc]\` — log trip expense\n` +
       `• \`/trip received [amount] [from]\` — log money received\n` +
       `• \`/trip status\` / \`/trip end\` — trip summary\n` +
-      `• DM me what you ate to log diet (e.g. _2 roti, 1 bowl dal_)\n` +
-      `• Or say \`ate [food]\` in any channel`
+      `• DM me what you ate to log diet (e.g. _2 roti, 1 bowl dal_)`
     );
   }
 
@@ -238,7 +241,7 @@ app.error(async (error) => {
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────────
-(async () => {
+async function start() {
   await app.start();
   console.log('[bot] Connected to Slack via Socket Mode ⚡');
 
@@ -249,4 +252,9 @@ app.error(async (error) => {
   try {
     await post(`🤖 *Bot online* — schedule reminders, diet tracking, budget, and focus timer ready.`);
   } catch {}
-})();
+}
+
+start().catch((error) => {
+  console.error('[startup] Bot failed to start:', error.message);
+  process.exitCode = 1;
+});

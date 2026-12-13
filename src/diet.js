@@ -1,24 +1,18 @@
 'use strict';
 
-const fs   = require('fs');
-const path = require('path');
 const Groq = require('groq-sdk');
+const { dataPath, readJson, writeJsonAtomic } = require('./storage');
+const { normalizeLabel, validateNutritionResult } = require('./validation');
 
-const LOG_FILE = path.join(__dirname, '..', 'data', 'diet-log.json');
+const LOG_FILE = dataPath('diet-log.json');
 const PROTEIN_TARGET = 120; // grams
 
 function readLog() {
-  try {
-    if (!fs.existsSync(LOG_FILE)) return { date: '', meals: [] };
-    return JSON.parse(fs.readFileSync(LOG_FILE, 'utf8'));
-  } catch {
-    return { date: '', meals: [] };
-  }
+  return readJson(LOG_FILE, { date: '', meals: [] });
 }
 
 function writeLog(data) {
-  fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
-  fs.writeFileSync(LOG_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(LOG_FILE, data);
 }
 
 function todayIST() {
@@ -61,7 +55,7 @@ Reply ONLY with a valid JSON object (no markdown, no explanation):
 }`;
 
   const response = await groq.chat.completions.create({
-    model: 'llama-3.3-70b-versatile',
+    model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     messages: [{ role: 'user', content: prompt }],
     temperature: 0.2,
     max_tokens: 200,
@@ -70,7 +64,7 @@ Reply ONLY with a valid JSON object (no markdown, no explanation):
   const raw = response.choices[0].message.content.trim();
   // Strip markdown code fences if present
   const clean = raw.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-  return JSON.parse(clean);
+  return validateNutritionResult(JSON.parse(clean));
 }
 
 async function logMeal(foodText) {
@@ -79,7 +73,7 @@ async function logMeal(foodText) {
   const log = getOrCreateTodayLog();
   const meal = {
     time: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }),
-    input: foodText,
+    input: normalizeLabel(foodText, { maxLength: 500 }),
     ...nutrition,
   };
   log.meals.push(meal);
@@ -135,7 +129,7 @@ Give a concise analysis (max 4 bullet points) covering:
 Keep it practical and direct. Plain text, no markdown headers.`;
 
     const resp = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.5,
       max_tokens: 300,

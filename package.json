@@ -1,23 +1,23 @@
 {
   "name": "personal-slack-bot",
   "version": "1.0.0",
-  "description": "Personal Slack bot with schedule, diet, budget, focus, and Gmail features",
+  "description": "Owner-restricted Slack productivity bot with tested local state and optional Gmail/Groq integrations",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "node --watch index.js",
+    "test": "node --test",
+    "check": "node --check index.js && node --check src/*.js && node --check scripts/*.js && node --check test/*.js",
+    "gmail:auth": "node scripts/gmail-auth.js"
   },
   "dependencies": {
-    "@slack/bolt": "^3.17.0",
-    "dotenv": "^16.3.1",
-    "googleapis": "^140.0.0",
-    "groq-sdk": "^0.5.0",
-    "node-cron": "^3.0.3"
-  },
-  "devDependencies": {
-    "nodemon": "^3.0.2"
+    "@slack/bolt": "^5.2.0",
+    "dotenv": "^18.0.10",
+    "googleapis": "^191.0.0",
+    "groq-sdk": "^1.6.0",
+    "node-cron": "^4.6.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   }
 }

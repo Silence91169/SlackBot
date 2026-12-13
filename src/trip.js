@@ -1,27 +1,21 @@
 'use strict';
 
-const fs   = require('fs');
-const path = require('path');
+const { dataPath, readJson, writeJsonAtomic } = require('./storage');
+const { normalizeLabel, parseBoundedAmount } = require('./validation');
 
-const TRIP_FILE = path.join(__dirname, '..', 'data', 'trip.json');
+const TRIP_FILE = dataPath('trip.json');
 
 function readTrip() {
-  try {
-    if (!fs.existsSync(TRIP_FILE)) return null;
-    return JSON.parse(fs.readFileSync(TRIP_FILE, 'utf8'));
-  } catch {
-    return null;
-  }
+  return readJson(TRIP_FILE, null);
 }
 
 function writeTrip(data) {
-  fs.mkdirSync(path.dirname(TRIP_FILE), { recursive: true });
-  fs.writeFileSync(TRIP_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(TRIP_FILE, data);
 }
 
 function startTrip(totalStr, name) {
-  const total = parseFloat(totalStr);
-  if (isNaN(total) || total <= 0) {
+  const total = parseBoundedAmount(totalStr);
+  if (total === null) {
     return { ok: false, message: '❌ Invalid amount. Usage: `/trip start 6000 Lansdowne`' };
   }
 
@@ -35,7 +29,7 @@ function startTrip(totalStr, name) {
 
   const trip = {
     active:    true,
-    name:      (name || 'Trip').trim(),
+    name:      normalizeLabel(name, { fallback: 'Trip' }),
     total,
     expenses:  [],
     received:  [],
@@ -61,12 +55,13 @@ function logSpend(amountStr, description) {
     return { ok: false, message: '❌ No active trip. Start one with `/trip start [total] [name]`' };
   }
 
-  const amount = parseFloat(amountStr);
-  if (isNaN(amount) || amount <= 0) {
+  const amount = parseBoundedAmount(amountStr);
+  if (amount === null) {
     return { ok: false, message: '❌ Invalid amount. Usage: `/trip spend 300 food`' };
   }
 
-  trip.expenses.push({ amount, description: description.trim(), time: nowIST() });
+  const safeDescription = normalizeLabel(description, { fallback: 'expense' });
+  trip.expenses.push({ amount, description: safeDescription, time: nowIST() });
   writeTrip(trip);
 
   const { spent, receivedTotal, remaining } = calcTotals(trip);
@@ -75,7 +70,7 @@ function logSpend(amountStr, description) {
   return {
     ok: true,
     message:
-      `✅ *₹${amount}* spent — ${description.trim()}\n` +
+      `✅ *₹${amount}* spent — ${safeDescription}\n` +
       `${bar}\n` +
       `Spent: ₹${spent}  ·  Received: ₹${receivedTotal}  ·  *Remaining: ₹${remaining}*`,
   };
@@ -87,12 +82,12 @@ function logReceived(amountStr, from) {
     return { ok: false, message: '❌ No active trip. Start one with `/trip start [total] [name]`' };
   }
 
-  const amount = parseFloat(amountStr);
-  if (isNaN(amount) || amount <= 0) {
+  const amount = parseBoundedAmount(amountStr);
+  if (amount === null) {
     return { ok: false, message: '❌ Invalid amount. Usage: `/trip received 150 Rahul`' };
   }
 
-  const sender = (from || 'unknown').trim();
+  const sender = normalizeLabel(from, { fallback: 'unknown' });
   trip.received.push({ amount, from: sender, time: nowIST() });
   writeTrip(trip);
 

@@ -1,9 +1,9 @@
 'use strict';
 
-const fs   = require('fs');
-const path = require('path');
+const { dataPath, readJson, writeJsonAtomic } = require('./storage');
+const { normalizeLabel, parseBoundedAmount } = require('./validation');
 
-const BUDGET_FILE = path.join(__dirname, '..', 'data', 'budget.json');
+const BUDGET_FILE = dataPath('budget.json');
 
 const MONTHLY_BUDGET  = 7000; // ₹ total
 const CLAUDE_PRO_COST = 1700; // fixed, cannot be overridden
@@ -30,17 +30,11 @@ function currentMonth() {
 }
 
 function readBudget() {
-  try {
-    if (!fs.existsSync(BUDGET_FILE)) return null;
-    return JSON.parse(fs.readFileSync(BUDGET_FILE, 'utf8'));
-  } catch {
-    return null;
-  }
+  return readJson(BUDGET_FILE, null);
 }
 
 function writeBudget(data) {
-  fs.mkdirSync(path.dirname(BUDGET_FILE), { recursive: true });
-  fs.writeFileSync(BUDGET_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(BUDGET_FILE, data);
 }
 
 function getOrCreateMonthlyBudget() {
@@ -114,8 +108,8 @@ function setOverride(categoryRaw, amountStr) {
     };
   }
 
-  const amount = parseFloat(amountStr);
-  if (isNaN(amount) || amount <= 0) {
+  const amount = parseBoundedAmount(amountStr);
+  if (amount === null) {
     return { ok: false, message: '❌ Invalid amount. Example: `/budget set trip 4000`' };
   }
 
@@ -136,16 +130,17 @@ function setOverride(categoryRaw, amountStr) {
 }
 
 function addExpense(amountStr, description) {
-  const amount = parseFloat(amountStr);
-  if (isNaN(amount) || amount <= 0) {
+  const amount = parseBoundedAmount(amountStr);
+  if (amount === null) {
     return { ok: false, message: '❌ Invalid amount. Usage: `/budget add 500 food`' };
   }
 
+  const safeDescription = normalizeLabel(description, { fallback: 'misc' });
   const data     = getOrCreateMonthlyBudget();
-  const category = normalizeExpenseCategory(description);
+  const category = normalizeExpenseCategory(safeDescription);
   const expense  = {
     amount,
-    description: description.trim(),
+    description: safeDescription,
     category,
     date: new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
     time: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }),
@@ -172,7 +167,7 @@ function addExpense(amountStr, description) {
   return {
     ok: true,
     message:
-      `✅ *Added ₹${amount}* — ${description.trim()} _(${category})_\n` +
+      `✅ *Added ₹${amount}* — ${safeDescription} _(${category})_\n` +
       `💳 Spendable remaining: *₹${totalLeft}* / ₹${MONTHLY_BUDGET - CLAUDE_PRO_COST}` +
       alert,
   };
